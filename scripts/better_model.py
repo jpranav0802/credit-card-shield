@@ -14,20 +14,22 @@ from simple_model import NUMBERS, WORDS
 # Dates in the future are always bigger than any the model has seen, so they can't help.
 NOT_CLUES = ["isFraud", "TransactionID", "TransactionDT"]
 
+SETTINGS = {
+    "n_estimators": 500,       # build 500 small decision trees, one after another
+    "learning_rate": 0.05,     # each tree fixes a small part of the mistakes so far
+    "num_leaves": 63,          # how detailed one tree can get
+    "min_child_samples": 100,  # never make a rule from fewer than 100 payments
+    "random_state": 0,
+    "verbose": -1,
+}
+
 
 def train_and_score(name: str, clues: list[str]) -> lgb.LGBMClassifier:
     train = load("train", [*clues, "isFraud"])
     is_fraud = train.pop("isFraud")
 
     # Empty values can stay empty: LightGBM learns by itself what a missing value means.
-    model = lgb.LGBMClassifier(
-        n_estimators=500,       # build 500 small decision trees, one after another
-        learning_rate=0.05,     # each tree fixes a small part of the mistakes so far
-        num_leaves=63,          # how detailed one tree can get
-        min_child_samples=100,  # never make a rule from fewer than 100 payments
-        random_state=0,
-        verbose=-1,
-    )
+    model = lgb.LGBMClassifier(**SETTINGS)
     model.fit(train, is_fraud)
     del train  # free the memory before loading more
 
