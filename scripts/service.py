@@ -1,22 +1,32 @@
 """The live service: send it one payment, and it answers allow, block or review.
 
 Run it with:  uv run uvicorn --app-dir scripts service:app
+Then open:    http://127.0.0.1:8000/review  to check the payments it isn't sure about
 """
 import json
+from pathlib import Path
+from typing import Literal
 
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
 import redis
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+import reviews
 from better_model import MODEL_FILE
 from calibrate import CORRECTION_FILE, correct
 from card_history import look_up_and_add
+from decide import WRONG_BLOCK
 from review import choose
 
 app = FastAPI(title="Credit Card Shield")
+
+# Stops another website from pointing its own name at this computer to use the service.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
 model = lgb.Booster(model_file=MODEL_FILE)
 correction = json.loads(CORRECTION_FILE.read_text())
@@ -96,10 +106,70 @@ def score(payment: Payment) -> dict:
     # The same function we tested in Phase 3, so live decisions can't be different.
     table = pd.DataFrame({"risk": [risk], "TransactionAmt": [payment.TransactionAmt]})
     decision = choose(table).iloc[0]
-    return {
+    answer = {
         "TransactionID": payment.TransactionID,
         "risk": round(risk, 4),
         "decision": decision,
         "reasons": [] if decision == "allow" else find_reasons(row),
         "card_history": find_history(details),
     }
+    if decision == "review":
+        reviews.add(for_reviewer(details, answer))
+    return answer
+
+
+def for_reviewer(details: dict, answer: dict) -> dict:
+    """What the person sees on the review page."""
+
+    def words(*columns: str) -> str:
+        return ", ".join(str(details[column]) for column in columns if details.get(column)) or "Not given"
+
+    return {
+        "id": details["TransactionID"],
+        "amount": details["TransactionAmt"],
+        "risk": answer["risk"],
+        "reasons": answer["reasons"],
+        "card_history": answer["card_history"],
+        "details": {
+            "Product": words("ProductCD"),
+            "Card": words("card4", "card6"),
+            "Buyer's email": words("P_emaildomain"),
+            "Receiver's email": words("R_emaildomain"),
+            "Device": words("DeviceType", "DeviceInfo"),
+        },
+    }
+
+
+class Decision(BaseModel):
+    decision: Literal["approve", "block"]
+
+
+@app.get("/reviews")
+def list_reviews() -> dict:
+    count, payments = reviews.waiting()
+    return {"waiting": count, "payments": payments, "wrong_block": WRONG_BLOCK}
+
+
+@app.post("/reviews/{id}")
+def save_decision(id: int, answer: Decision) -> dict:
+    if not reviews.decide(id, answer.decision):
+        raise HTTPException(404, "This payment isn't waiting for a decision")
+    return {"saved": True}
+
+
+PAGE = Path(__file__).parent.parent / "review_page"
+PAGE_FILES = {"index.html", "app.js", "style.css"}
+PAGE_RULES = {
+    # The page may only run our own files, and no other site may show it inside a frame.
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    "Cache-Control": "no-store",
+}
+
+
+@app.get("/review", include_in_schema=False)
+@app.get("/review/{name}", include_in_schema=False)
+def review_page(name: str = "index.html") -> FileResponse:
+    if name not in PAGE_FILES:
+        raise HTTPException(404)
+    return FileResponse(PAGE / name, headers=PAGE_RULES)

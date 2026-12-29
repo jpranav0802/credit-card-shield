@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payments to review</title>
+  <link rel="stylesheet" href="/review/style.css">
+  <script src="/review/app.js" defer></script>
+</head>
+<body>
+  <nav aria-labelledby="queue-title">
+    <h1 id="queue-title">Payments to review</h1>
+    <p id="count" role="status">Loading…</p>
+    <ol id="queue"></ol>
+  </nav>
+  <main>
+    <article id="payment" hidden>
+      <header>
+        <p id="amount"></p>
+        <div id="risk">
+          <p id="risk-text"></p>
+          <div class="scale" aria-hidden="true"><span id="marker"></span></div>
+        </div>
+      </header>
+      <p id="stakes"></p>
+      <div class="facts">
+        <section>
+          <h2>What raised the risk</h2>
+          <ul id="reasons"></ul>
+        </section>
+        <section>
+          <h2>What this card did before</h2>
+          <dl id="history"></dl>
+        </section>
+        <section>
+          <h2>Payment details</h2>
+          <dl id="details"></dl>
+        </section>
+      </div>
+      <footer>
+        <button id="approve" type="button">Approve payment</button>
+        <button id="block" type="button">Block payment</button>
+        <p id="note" role="status"></p>
+      </footer>
+    </article>
+    <p id="empty" hidden>Nothing to review. New payments appear here by themselves.</p>
+  </main>
+</body>
+</html>
