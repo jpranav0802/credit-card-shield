@@ -5,6 +5,7 @@ We learn from the past and test on the future, the way a bank has to.
 from pathlib import Path
 
 import pandas as pd
+from pyarrow.parquet import read_table
 
 FILE = Path(__file__).parent.parent / "data" / "payments.parquet"
 DAY = 24 * 60 * 60  # seconds
@@ -21,7 +22,7 @@ PARTS = {
 def load(part: str, columns: list[str] | None = None) -> pd.DataFrame:
     """Load one part. Name the columns you need to save time and memory."""
     first, end = PARTS[part]
-    return pd.read_parquet(
+    table = read_table(
         FILE,
         columns=columns,
         filters=[
@@ -29,3 +30,5 @@ def load(part: str, columns: list[str] | None = None) -> pd.DataFrame:
             ("TransactionDT", "<", START + end * DAY),
         ],
     )
+    # Hand the data over piece by piece, so it is never in memory twice.
+    return table.to_pandas(split_blocks=True, self_destruct=True)

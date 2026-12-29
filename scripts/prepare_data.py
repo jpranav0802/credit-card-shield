@@ -19,8 +19,16 @@ identity = pd.read_csv(DATA / "train_identity.csv")
 table = payments.merge(identity, on="TransactionID", how="left", validate="one_to_one")
 assert len(table) == len(payments)
 
+# Make the table smaller, so models can load all of it.
+for column in table.columns.drop(["TransactionID", "TransactionDT", "TransactionAmt", "isFraud"]):
+    if pd.api.types.is_numeric_dtype(table[column]):
+        table[column] = table[column].astype("float32")  # half the space per number
+    else:
+        table[column] = table[column].astype("category")  # store each word once, then use codes
+
 # Oldest payment first. Time order matters for everything we do later.
 table = table.sort_values("TransactionDT", ignore_index=True)
-table.to_parquet(DATA / "payments.parquet")
+# Saved in blocks, so we can load some days without reading the rest.
+table.to_parquet(DATA / "payments.parquet", row_group_size=50_000)
 
 print(f"Saved {len(table):,} payments with {len(table.columns)} columns")
