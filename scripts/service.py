@@ -7,11 +7,13 @@ import json
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
+import redis
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from better_model import MODEL_FILE
 from calibrate import CORRECTION_FILE, correct
+from card_history import look_up_and_add
 from review import choose
 
 app = FastAPI(title="Credit Card Shield")
@@ -45,10 +47,11 @@ MEANING = {
 
 
 class Payment(BaseModel):
-    """Only these two are required. Any other column can be sent too, or left out."""
+    """Only these three are required. Any other column can be sent too, or left out."""
 
     model_config = ConfigDict(extra="allow")
     TransactionID: int
+    TransactionDT: int = Field(ge=0)  # when it happened, in seconds
     TransactionAmt: float = Field(gt=0, allow_inf_nan=False)
 
 
@@ -75,9 +78,19 @@ def find_reasons(row: np.ndarray) -> list[str]:
     return [MEANING.get(CLUES[i], f"a hidden signal ({CLUES[i]})") for i in top if pushes[i] > 0]
 
 
+def find_history(payment: dict) -> dict | None:
+    """Facts about the card, for the person reviewing. The model doesn't use them."""
+    try:
+        history = look_up_and_add(payment)
+    except redis.RedisError:
+        return None  # Redis is down. We can still score the payment without it.
+    return {name: value if value is None else round(value, 2) for name, value in history.items()}
+
+
 @app.post("/score")
 def score(payment: Payment) -> dict:
-    row = to_row(payment.model_dump())
+    details = payment.model_dump()
+    row = to_row(details)
     risk = float(correct(model.predict(row, num_threads=1)[0], correction))
 
     # The same function we tested in Phase 3, so live decisions can't be different.
@@ -88,4 +101,5 @@ def score(payment: Payment) -> dict:
         "risk": round(risk, 4),
         "decision": decision,
         "reasons": [] if decision == "allow" else find_reasons(row),
+        "card_history": find_history(details),
     }

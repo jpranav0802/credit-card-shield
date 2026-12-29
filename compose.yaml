@@ -1,0 +1,7 @@
+# Start Redis with:  docker compose up -d
+# Stop it with:      docker compose down
+services:
+  redis:
+    image: redis:8-alpine
+    ports:
+      - "127.0.0.1:6379:6379"  # only this computer can connect
